@@ -1,0 +1,14 @@
+{
+  "_comment": "在此可手动补充极少数未被自动识别的魔改/自制附属要素。将 enabled 改为 true 后点击面板中的 [重载要素] 即可生效。",
+  "aspects": [
+    {
+      "enabled": false,
+      "tag": "example_aspect",
+      "color": "#9B59B6",
+      "components": ["praecantatio", "ordo"],
+      "cn_name": "示例自定义要素",
+      "en_name": "Example",
+      "icon_path": "cache/addons/aspects/example_aspect.png"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+# Local user configuration (may contain personal filesystem paths)
+config.json
+
+# Extracted game/mod textures & caches (not committed to git)
+cache/
+bundled_assets/
+
+# Build & release artifacts (upload zips via GitHub Releases instead)
+release/
+_build_pyi/
+dist/
+build/
+*.spec
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Logs & OS noise
+*.log
+.DS_Store
+Thumbs.db
+*.tmp

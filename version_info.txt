@@ -1,0 +1,32 @@
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 2, 0, 0),
+    prodvers=(1, 2, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+        StringTable(
+          '080404B0',
+          [
+            StringStruct('CompanyName', 'amer'),
+            StringStruct('FileDescription', 'TC4 研究助手 - 完全免费的神秘时代4研究台辅助工具 (by amer)'),
+            StringStruct('FileVersion', '1.2.0.0'),
+            StringStruct('InternalName', 'TC4ResearchHelper'),
+            StringStruct('LegalCopyright', 'Copyright (C) amer · 完全免费，严禁倒卖'),
+            StringStruct('OriginalFilename', 'TC4研究助手-by-amer.exe'),
+            StringStruct('ProductName', 'TC4 研究助手'),
+            StringStruct('ProductVersion', '1.2.0'),
+          ]
+        )
+      ]
+    ),
+    VarFileInfo([VarStruct('Translation', [2052, 1200])])
+  ]
+)
