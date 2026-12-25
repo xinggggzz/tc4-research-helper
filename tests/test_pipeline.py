@@ -614,10 +614,41 @@ def test_1_imports_win32_structs_and_timer() -> None:
     finally:
         win32_bridge.get_cursor_pos = orig_get_cursor
 
+    # Regression: capture_table_region & capture_gui_subrect MUST NOT double-shift a cropped sub_geom
+    orig_get_rect = win32_bridge.get_client_rect_screen
+    orig_cap_reg = win32_bridge.capture_region
+    try:
+        recorded_rects = []
+        win32_bridge.get_client_rect_screen = lambda _hwnd: (736, 319, 1500, 801)
+
+        def _fake_cap(x, y, w, h):
+            recorded_rects.append((x, y, w, h))
+            return Image.new("RGB", (w, h), (0, 0, 0))
+
+        win32_bridge.capture_region = _fake_cap
+        full_g = vision.TableGeometry(
+            client_left=736, client_top=319, client_width=1500, client_height=801,
+            origin_x=494.0, origin_y=146.0, scale_x=2.0, scale_y=2.0, confidence=0.99, has_note=True,
+        )
+        _img1, sub_g = win32_bridge.capture_table_region(12345, full_g)
+        _img2, sub_g2 = win32_bridge.capture_table_region(12345, sub_g)
+        assert recorded_rects[0] == recorded_rects[1], (
+            f"Double-shift bug! full={recorded_rects[0]} vs sub={recorded_rects[1]}"
+        )
+        assert sub_g2.client_left == sub_g.client_left and sub_g2.client_top == sub_g.client_top
+        win32_bridge.capture_gui_subrect(12345, full_g, 14, 48, 16, 16)
+        win32_bridge.capture_gui_subrect(12345, sub_g, 14, 48, 16, 16)
+        assert recorded_rects[2] == recorded_rects[3], (
+            f"Subrect double-shift bug! full={recorded_rects[2]} vs sub={recorded_rects[3]}"
+        )
+    finally:
+        win32_bridge.get_client_rect_screen = orig_get_rect
+        win32_bridge.capture_region = orig_cap_reg
+
     print(
         f"  PASS: All 8 modules imported cleanly; sizeof(INPUT)={expected_input_sz}, "
         f"sizeof(BLENDFUNCTION)=4, precise_sleep(15ms)={dt*1000:.2f}ms, default preset='极速', "
-        f"AbortController grace/debounce verified."
+        f"AbortController grace/debounce & sub_geom capture safety verified."
     )
 
 

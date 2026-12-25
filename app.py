@@ -1860,7 +1860,7 @@ class TC4ExternalApp:
         move_cursor_idle: bool = False,
         abort_ctrl: Optional[AbortController] = None,
         require_note: bool = True,
-    ) -> Tuple[TableGeometry, object]:
+    ) -> Tuple[TableGeometry, TableGeometry, object]:
         # Bring Minecraft to the foreground BEFORE capturing so clicking buttons inside our own
         # app window (sitting over MC) never causes BitBlt to capture our own UI instead of the game!
         was_fg = is_foreground(hwnd)
@@ -1898,7 +1898,7 @@ class TC4ExternalApp:
             if abort_ctrl is not None:
                 # Clear expected pos while slow board scanning runs so normal hand rest never false-aborts
                 abort_ctrl.clear_expected_pos()
-        return scan_geom, scan_img
+        return geom, scan_geom, scan_img
 
     def _capture_and_scan_table_and_board(
         self,
@@ -1906,14 +1906,14 @@ class TC4ExternalApp:
         move_cursor_idle: bool = False,
         abort_ctrl: Optional[AbortController] = None,
     ) -> Tuple[TableGeometry, BoardScanResult]:
-        scan_geom, scan_img = self._capture_and_locate_table(
+        full_geom, scan_geom, scan_img = self._capture_and_locate_table(
             hwnd, move_cursor_idle=move_cursor_idle, abort_ctrl=abort_ctrl, require_note=True
         )
         board = scan_board(scan_img, scan_geom, self.assets)
         if board.ambiguous_rune_cells:
             with HighPrecisionTimer():
                 precise_sleep(0.050, abort_ctrl=abort_ctrl, check_mouse_jerk=False)
-            confirm_img, _ = capture_table_region(hwnd, scan_geom)
+            confirm_img, _ = capture_table_region(hwnd, full_geom)
             board = scan_board(scan_img, scan_geom, self.assets, frame2=confirm_img)
 
         self.log(
@@ -1924,7 +1924,7 @@ class TC4ExternalApp:
             self.log(f"警告: 发现 {len(board.unknown_roots)} 个未探索要素根节点", "err")
         if board.low_confidence_cells:
             self.log(f"提示: 有 {len(board.low_confidence_cells)} 格置信度偏低，可点 [核对棋盘] 微调", "warn")
-        return scan_geom, board
+        return full_geom, board
 
     def _solve_current_board(
         self,
@@ -2010,7 +2010,7 @@ class TC4ExternalApp:
         self._active_abort = abort_ctrl
         try:
             t_start = time.perf_counter()
-            geom, _img = self._capture_and_locate_table(
+            geom, _scan_geom, _img = self._capture_and_locate_table(
                 hwnd, move_cursor_idle=True, abort_ctrl=abort_ctrl, require_note=False
             )
             graph = AspectGraph(self.assets.aspects)

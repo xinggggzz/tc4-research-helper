@@ -634,6 +634,19 @@ def capture_client(hwnd: int) -> Tuple[Image.Image, Tuple[int, int, int, int]]:
     return img, rect
 
 
+def _resolve_geom_client_rect(hwnd: int, geom: Any) -> Tuple[int, int, int, int]:
+    """
+    Resolve the (left, top, width, height) screen rectangle for `geom`:
+    - If `geom` is a full-client geometry, refresh from GetClientRect so window drags are tracked.
+    - If `geom` is already a cropped `sub_geom` returned by `capture_table_region`, keep its own
+      cropped screen origin so callers NEVER double-shift back to the window's top-left corner!
+    """
+    rect = get_client_rect_screen(hwnd)
+    if rect is not None and rect[2] == geom.client_width and rect[3] == geom.client_height:
+        return rect
+    return (geom.client_left, geom.client_top, geom.client_width, geom.client_height)
+
+
 def capture_table_region(
     hwnd: int,
     geom: Any,
@@ -643,12 +656,9 @@ def capture_table_region(
     Capture ONLY the physical pixel rectangle covering the 255x255 Research Table GUI
     (instead of the whole 1080p/1440p monitor).
     Returns (cropped_rgb_image, shifted_TableGeometry) so vision functions work directly on it!
+    Safe for both full-client `geom` and already-cropped `sub_geom`.
     """
-    rect = get_client_rect_screen(hwnd)
-    if rect is not None:
-        c_left, c_top, c_w, c_h = rect
-    else:
-        c_left, c_top, c_w, c_h = geom.client_left, geom.client_top, geom.client_width, geom.client_height
+    c_left, c_top, c_w, c_h = _resolve_geom_client_rect(hwnd, geom)
 
     x0 = max(0, int(math.floor(geom.origin_x)) - margin_px)
     y0 = max(0, int(math.floor(geom.origin_y)) - margin_px)
@@ -681,9 +691,9 @@ def capture_gui_subrect(
     """
     Capture ONLY a tiny GUI sub-rectangle (ux, uy, uw, uh) in physical screen pixels via BitBlt
     (e.g., 24x8 pagination arrow or 90x130 palette zone -> <1ms!).
+    Safe for both full-client `geom` and already-cropped `sub_geom`.
     """
-    rect = get_client_rect_screen(hwnd)
-    c_left, c_top = (rect[0], rect[1]) if rect is not None else (geom.client_left, geom.client_top)
+    c_left, c_top, _c_w, _c_h = _resolve_geom_client_rect(hwnd, geom)
     cx0, cy0 = geom.gui_to_client(ux, uy)
     cx1, cy1 = geom.gui_to_client(ux + uw, uy + uh)
     sx0 = c_left + int(math.floor(cx0))

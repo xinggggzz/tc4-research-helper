@@ -651,9 +651,14 @@ class ResearchAutomator:
             f"（有库存 {len(state.in_stock_set)} 种，共 {state.last_page + 1} 页位）"
         )
         if unk_cnt >= 3:
-            self.log(
-                f"提示：检测到 {unk_cnt} 个未知要素槽位（很可能是附属模组要素）！请在「工作台」点击「扫描 Mod」选择 .minecraft/mods 目录"
-            )
+            if len(self.assets.templates) <= 48:
+                self.log(
+                    f"提示：检测到 {unk_cnt} 个未知要素槽位（很可能是附属模组要素）！请在「工作台」点击「扫描 Mod」选择 .minecraft/mods 目录"
+                )
+            else:
+                self.log(
+                    f"提示：检测到 {unk_cnt} 个未知要素槽位，请确认研究台界面未被遮挡或鼠标悬浮提示框覆盖；如有新增 Mod 可重新点击「扫描 Mod」"
+                )
         return state
 
     # -------------------------------------------------------------------------
