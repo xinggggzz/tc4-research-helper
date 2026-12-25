@@ -568,9 +568,56 @@ def test_1_imports_win32_structs_and_timer() -> None:
         win32_bridge.precise_sleep(0.015)
         dt = time.perf_counter() - t0
     assert 0.012 <= dt <= 0.040, f"precise_sleep(0.015) took unexpected {dt*1000:.1f}ms"
+
+    # Regression: AbortController async SendInput grace window + 2-strike debounce + large-jerk abort
+    orig_get_cursor = win32_bridge.get_cursor_pos
+    try:
+        ac = win32_bridge.AbortController(check_focus=False, jerk_threshold_px=96)
+        # 1) During grace window, even huge stale cursor delta must NOT false-abort
+        win32_bridge.get_cursor_pos = lambda: (1300, 900)
+        ac.set_expected_pos(0, 0, grace_s=0.10)
+        ac.check(check_mouse_jerk=True)
+
+        # 2) After grace expires, a single moderate drift (120px) must NOT abort (debounced)
+        ac._move_grace_until = 0.0
+        win32_bridge.get_cursor_pos = lambda: (120, 0)
+        ac.check(check_mouse_jerk=True)
+
+        # 3) Second consecutive moderate drift sample MUST abort with pixel delta
+        raised_moderate = False
+        try:
+            ac.check(check_mouse_jerk=True)
+        except win32_bridge.AutomationAborted as exc:
+            raised_moderate = "120px" in str(exc)
+        assert raised_moderate, "Expected AutomationAborted with 120px on 2nd consecutive moderate drift"
+
+        # 4) Huge deliberate jerk (>220px) after grace expires MUST abort immediately on 1st sample
+        ac2 = win32_bridge.AbortController(check_focus=False, jerk_threshold_px=96)
+        ac2.set_expected_pos(0, 0, grace_s=0.0)
+        win32_bridge.get_cursor_pos = lambda: (300, 0)
+        raised_large = False
+        try:
+            ac2.check(check_mouse_jerk=True)
+        except win32_bridge.AutomationAborted as exc:
+            raised_large = "300px" in str(exc)
+        assert raised_large, "Expected immediate AutomationAborted with 300px on large deliberate jerk"
+
+        # 5) Resetting cursor back inside threshold resets strike count
+        ac3 = win32_bridge.AbortController(check_focus=False, jerk_threshold_px=96)
+        ac3.set_expected_pos(0, 0, grace_s=0.0)
+        win32_bridge.get_cursor_pos = lambda: (110, 0)
+        ac3.check(check_mouse_jerk=True)
+        win32_bridge.get_cursor_pos = lambda: (10, 0)
+        ac3.check(check_mouse_jerk=True)
+        win32_bridge.get_cursor_pos = lambda: (110, 0)
+        ac3.check(check_mouse_jerk=True)  # Only 1st strike again -> must NOT abort
+    finally:
+        win32_bridge.get_cursor_pos = orig_get_cursor
+
     print(
         f"  PASS: All 8 modules imported cleanly; sizeof(INPUT)={expected_input_sz}, "
-        f"sizeof(BLENDFUNCTION)=4, precise_sleep(15ms)={dt*1000:.2f}ms, default preset='极速'."
+        f"sizeof(BLENDFUNCTION)=4, precise_sleep(15ms)={dt*1000:.2f}ms, default preset='极速', "
+        f"AbortController grace/debounce verified."
     )
 
 

@@ -389,7 +389,7 @@ class ResearchAutomator:
             abort_ctrl=abort_ctrl,
             humanize=self.preset.humanize,
         )
-        abort_ctrl.sleep(0.015 if self.preset.move_duration == 0.0 else 0.03)
+        abort_ctrl.sleep(0.015 if self.preset.move_duration == 0.0 else 0.03, check_mouse_jerk=False)
 
     _move_to_safe_idle = move_to_safe_idle
 
@@ -645,10 +645,15 @@ class ResearchAutomator:
             current_page=current_page,
             last_page=current_page,
         )
+        unk_cnt = sum(1 for t in state.ordered_tags if t.startswith("_unknown"))
         self.log(
             f"要素盘扫描完成：共 {len(state.discovered_set)} 种已发现要素"
             f"（有库存 {len(state.in_stock_set)} 种，共 {state.last_page + 1} 页位）"
         )
+        if unk_cnt >= 3:
+            self.log(
+                f"提示：检测到 {unk_cnt} 个未知要素槽位（很可能是附属模组要素）！请在「工作台」点击「扫描 Mod」选择 .minecraft/mods 目录"
+            )
         return state
 
     # -------------------------------------------------------------------------

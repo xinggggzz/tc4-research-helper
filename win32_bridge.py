@@ -255,6 +255,8 @@ user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
 user32.SendInput.restype = wintypes.UINT
 user32.GetCursorPos.argtypes = [ctypes.POINTER(POINT)]
 user32.GetCursorPos.restype = wintypes.BOOL
+user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+user32.SetCursorPos.restype = wintypes.BOOL
 user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
 user32.GetAsyncKeyState.restype = ctypes.c_short
 user32.GetForegroundWindow.restype = wintypes.HWND
@@ -752,14 +754,18 @@ class AbortController:
         self._expected_pos: Optional[Tuple[int, int]] = None
         self._aborted_reason: Optional[str] = None
         self._jerk_strikes: int = 0
+        self._move_grace_until: float = 0.0
 
-    def set_expected_pos(self, x: int, y: int) -> None:
+    def set_expected_pos(self, x: int, y: int, grace_s: float = 0.045) -> None:
         self._expected_pos = (int(x), int(y))
         self._jerk_strikes = 0
+        if grace_s > 0.0:
+            self._move_grace_until = max(self._move_grace_until, time.perf_counter() + grace_s)
 
     def clear_expected_pos(self) -> None:
         self._expected_pos = None
         self._jerk_strikes = 0
+        self._move_grace_until = 0.0
 
     def request_abort(self, reason: str = "用户手动停止") -> None:
         self._aborted_reason = reason
@@ -781,6 +787,9 @@ class AbortController:
             self.cancel_event.set()
             raise AutomationAborted(self._aborted_reason)
         if check_mouse_jerk and self._expected_pos is not None:
+            # Skip jerk check during brief async SendInput commit grace window
+            if time.perf_counter() < self._move_grace_until:
+                return
             cx, cy = get_cursor_pos()
             ex, ey = self._expected_pos
             delta = math.hypot(cx - ex, cy - ey)
@@ -788,7 +797,7 @@ class AbortController:
                 self._jerk_strikes += 1
                 # Huge deliberate jerk (>220px) aborts immediately; moderate drift waits 2nd confirmation
                 if delta > 220.0 or self._jerk_strikes >= 2:
-                    self._aborted_reason = "检测到用户手动移动鼠标，已立即交还控制权"
+                    self._aborted_reason = f"检测到用户手动移动鼠标（偏移 {int(round(delta))}px），已立即交还控制权"
                     self.cancel_event.set()
                     raise AutomationAborted(self._aborted_reason)
             else:
@@ -819,9 +828,28 @@ def _send_mouse_input(dx: int, dy: int, flags: int) -> None:
     user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
 
 
-def mouse_move_instant(x: int, y: int) -> None:
-    nx, ny = _screen_to_abs(int(round(x)), int(round(y)))
+def mouse_move_instant(x: int, y: int, sync_wait_s: float = 0.010) -> None:
+    tx, ty = int(round(x)), int(round(y))
+    nx, ny = _screen_to_abs(tx, ty)
     _send_mouse_input(nx, ny, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)
+    if sync_wait_s > 0.0:
+        # Wait briefly for Windows async SendInput queue to actually update GetCursorPos()
+        deadline = time.perf_counter() + sync_wait_s
+        half = time.perf_counter() + min(0.004, sync_wait_s * 0.5)
+        synced = False
+        while time.perf_counter() < deadline:
+            cx, cy = get_cursor_pos()
+            if abs(cx - tx) <= 4 and abs(cy - ty) <= 4:
+                synced = True
+                break
+            if time.perf_counter() >= half and not synced:
+                # Fallback sync position update if raw SendInput lags behind window input loop
+                try:
+                    user32.SetCursorPos(tx, ty)
+                except Exception:
+                    pass
+                half = deadline + 1.0
+            time.sleep(0.0005)
 
 
 def mouse_left_down() -> None:
