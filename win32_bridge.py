@@ -706,17 +706,23 @@ def get_cursor_pos() -> Tuple[int, int]:
 
 
 class GlobalHotkeyPoller:
-    """Non-blocking rising-edge global hotkey detector (works even when MC has focus)."""
+    """Non-blocking global hotkey detector catching both held rising-edges and fast taps (<45ms)."""
 
     def __init__(self, key_map: Dict[int, str]):
         self._key_map = dict(key_map)
-        self._prev_state: Dict[int, bool] = {vk: False for vk in key_map}
+        self._prev_state: Dict[int, bool] = {}
+        # Clear any stale LSB toggle bits from keypresses before the poller started
+        for vk in key_map:
+            self._prev_state[vk] = bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
     def poll(self) -> List[str]:
         triggered: List[str] = []
         for vk, name in self._key_map.items():
-            down = is_key_down(vk)
-            if down and not self._prev_state.get(vk, False):
+            state = user32.GetAsyncKeyState(vk)
+            down = bool(state & 0x8000)
+            was_tapped = bool(state & 0x0001)
+            prev = self._prev_state.get(vk, False)
+            if (down and not prev) or (was_tapped and not prev):
                 triggered.append(name)
             self._prev_state[vk] = down
         return triggered
@@ -729,6 +735,7 @@ class AbortController:
     - ESC or F9 key press
     - Target Minecraft window loses focus
     - User manually jerks/moves mouse away from expected automation cursor position
+      (debounced over 2 consecutive samples so async SendInput lag or tiny jitter never false-aborts!)
     """
 
     def __init__(
@@ -736,7 +743,7 @@ class AbortController:
         cancel_event: Optional[threading.Event] = None,
         target_hwnd: Optional[int] = None,
         check_focus: bool = True,
-        jerk_threshold_px: int = 36,
+        jerk_threshold_px: int = 96,
     ):
         self.cancel_event = cancel_event or threading.Event()
         self.target_hwnd = target_hwnd
@@ -744,12 +751,15 @@ class AbortController:
         self.jerk_threshold_px = jerk_threshold_px
         self._expected_pos: Optional[Tuple[int, int]] = None
         self._aborted_reason: Optional[str] = None
+        self._jerk_strikes: int = 0
 
     def set_expected_pos(self, x: int, y: int) -> None:
         self._expected_pos = (int(x), int(y))
+        self._jerk_strikes = 0
 
     def clear_expected_pos(self) -> None:
         self._expected_pos = None
+        self._jerk_strikes = 0
 
     def request_abort(self, reason: str = "用户手动停止") -> None:
         self._aborted_reason = reason
@@ -773,10 +783,16 @@ class AbortController:
         if check_mouse_jerk and self._expected_pos is not None:
             cx, cy = get_cursor_pos()
             ex, ey = self._expected_pos
-            if math.hypot(cx - ex, cy - ey) > self.jerk_threshold_px:
-                self._aborted_reason = "检测到用户手动移动鼠标，已立即交还控制权"
-                self.cancel_event.set()
-                raise AutomationAborted(self._aborted_reason)
+            delta = math.hypot(cx - ex, cy - ey)
+            if delta > self.jerk_threshold_px:
+                self._jerk_strikes += 1
+                # Huge deliberate jerk (>220px) aborts immediately; moderate drift waits 2nd confirmation
+                if delta > 220.0 or self._jerk_strikes >= 2:
+                    self._aborted_reason = "检测到用户手动移动鼠标，已立即交还控制权"
+                    self.cancel_event.set()
+                    raise AutomationAborted(self._aborted_reason)
+            else:
+                self._jerk_strikes = 0
 
     def sleep(self, seconds: float, check_mouse_jerk: bool = True) -> None:
         precise_sleep(seconds, abort_ctrl=self, check_mouse_jerk=check_mouse_jerk)

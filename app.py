@@ -88,6 +88,7 @@ from win32_bridge import (
     capture_client,
     capture_table_region,
     init_dpi_awareness,
+    is_foreground,
     is_window_valid,
     list_windows,
     move_smooth,
@@ -1860,6 +1861,17 @@ class TC4ExternalApp:
         abort_ctrl: Optional[AbortController] = None,
         require_note: bool = True,
     ) -> Tuple[TableGeometry, object]:
+        # Bring Minecraft to the foreground BEFORE capturing so clicking buttons inside our own
+        # app window (sitting over MC) never causes BitBlt to capture our own UI instead of the game!
+        was_fg = is_foreground(hwnd)
+        if not was_fg:
+            if move_cursor_idle:
+                if not bring_to_front(hwnd):
+                    raise AutomationAborted("无法置顶 Minecraft 窗口，已中止扫描")
+                precise_sleep(0.085, abort_ctrl=abort_ctrl, check_mouse_jerk=False)
+            elif bring_to_front(hwnd):
+                precise_sleep(0.085, abort_ctrl=abort_ctrl, check_mouse_jerk=False)
+
         img1, (left, top, _w, _h) = capture_client(hwnd)
         geom = locate_research_table(
             img1,
@@ -1878,13 +1890,14 @@ class TC4ExternalApp:
         scan_img = img1
         scan_geom = geom
         if move_cursor_idle:
-            if not bring_to_front(hwnd):
-                raise AutomationAborted("无法置顶 Minecraft 窗口，已中止扫描")
             with HighPrecisionTimer():
                 sx, sy = geom.gui_to_screen(*SAFE_IDLE_GUI_POS)
                 move_smooth(sx, sy, duration=0.0, abort_ctrl=abort_ctrl)
-                precise_sleep(0.022, abort_ctrl=abort_ctrl, check_mouse_jerk=False)
+                precise_sleep(0.025, abort_ctrl=abort_ctrl, check_mouse_jerk=False)
             scan_img, scan_geom = capture_table_region(hwnd, geom)
+            if abort_ctrl is not None:
+                # Clear expected pos while slow board scanning runs so normal hand rest never false-aborts
+                abort_ctrl.clear_expected_pos()
         return scan_geom, scan_img
 
     def _capture_and_scan_table_and_board(
